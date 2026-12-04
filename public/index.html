@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Shifts → Google Calendar</title>
+  <meta name="description" content="Automatically sync your UCSD Microsoft Teams Shifts to Google Calendar.">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <main class="card">
+    <header class="brand">
+      <img src="/favicon.svg" alt="" width="40" height="40">
+      <div>
+        <h1>Shifts → Google Calendar</h1>
+        <p class="sub">Keeps your Teams Shifts in your Google Calendar, automatically.</p>
+      </div>
+    </header>
+
+    <div id="banner" class="banner" hidden></div>
+
+    <!-- Loading -->
+    <section data-view="loading">
+      <p class="muted">Loading…</p>
+    </section>
+
+    <!-- Step 1: sign in with Microsoft -->
+    <section data-view="signin" hidden>
+      <ol class="steps">
+        <li class="current"><strong>Sign in with your UCSD Microsoft account</strong><span>so we can read your published shifts</span></li>
+        <li><strong>Connect Google Calendar</strong><span>we create a separate “Shifts” calendar</span></li>
+        <li><strong>Done</strong><span>changes sync every 15 minutes</span></li>
+      </ol>
+      <a class="btn primary" href="/api/auth/login">
+        <svg viewBox="0 0 21 21" width="18" height="18" aria-hidden="true"><path fill="#f25022" d="M1 1h9v9H1z"/><path fill="#7fba00" d="M11 1h9v9h-9z"/><path fill="#00a4ef" d="M1 11h9v9H1z"/><path fill="#ffb900" d="M11 11h9v9h-9z"/></svg>
+        Sign in with Microsoft
+      </a>
+      <p class="fine">Only UCSD accounts can sign in. We only read your shifts; we never change anything in Teams.</p>
+    </section>
+
+    <!-- Step 2: connect Google -->
+    <section data-view="connect" hidden>
+      <p>Signed in as <strong data-field="name"></strong> <span class="muted" data-field="email"></span></p>
+      <ol class="steps">
+        <li class="done"><strong>Signed in with Microsoft</strong></li>
+        <li class="current"><strong>Connect Google Calendar</strong><span>we create a separate “<span data-field="calendarName"></span>” calendar and only touch that one</span></li>
+        <li><strong>Done</strong><span>changes sync every 15 minutes</span></li>
+      </ol>
+      <a class="btn primary" href="/api/google/connect">
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.4h6.5a5.5 5.5 0 0 1-2.4 3.6v3h3.9c2.2-2.1 3.5-5.1 3.5-8.7z"/><path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-2.9l-3.9-3a7.2 7.2 0 0 1-10.8-3.8h-4v3.1A12 12 0 0 0 12 24z"/><path fill="#FBBC05" d="M5.3 14.3a7.2 7.2 0 0 1 0-4.6V6.6h-4a12 12 0 0 0 0 10.8l4-3.1z"/><path fill="#EA4335" d="M12 4.8c1.8 0 3.3.6 4.6 1.8l3.4-3.4A12 12 0 0 0 1.3 6.6l4 3.1A7.2 7.2 0 0 1 12 4.8z"/></svg>
+        Connect Google Calendar
+      </a>
+      <p class="fine"><button class="link" data-action="signout">Sign out</button></p>
+    </section>
+
+    <!-- Step 3: connected -->
+    <section data-view="connected" hidden>
+      <div class="status">
+        <span class="dot" data-field="dot"></span>
+        <div>
+          <strong data-field="statusTitle"></strong>
+          <div class="muted" data-field="statusDetail"></div>
+        </div>
+        <button class="btn" data-action="sync">Sync now</button>
+      </div>
+
+      <dl class="accounts">
+        <dt>Teams</dt><dd><span data-field="name"></span> <span class="muted" data-field="email"></span></dd>
+        <dt>Google</dt><dd><span data-field="googleEmail"></span> → “<span data-field="calendarName"></span>” calendar</dd>
+      </dl>
+
+      <h2>Upcoming shifts</h2>
+      <ul class="shifts" data-field="shifts"></ul>
+
+      <footer class="actions">
+        <button class="link" data-action="signout">Sign out</button>
+        <button class="link danger" data-action="disconnect-open">Stop syncing…</button>
+      </footer>
+
+      <div class="confirm" data-field="confirm" hidden>
+        <p><strong>Stop syncing and delete your data from this site?</strong></p>
+        <label><input type="checkbox" data-field="deleteCalendar" checked> Also delete the “<span data-field="calendarName"></span>” calendar from Google</label>
+        <div class="row">
+          <button class="btn danger" data-action="disconnect">Stop syncing</button>
+          <button class="btn" data-action="disconnect-cancel">Cancel</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <p class="foot"><a href="/privacy">Privacy</a> · Not affiliated with or endorsed by UC San Diego, Microsoft, or Google.</p>
+</body>
+</html>

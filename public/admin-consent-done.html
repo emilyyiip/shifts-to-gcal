@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>App approval</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <main class="card narrow">
+    <h1 id="title">App approval</h1>
+    <p id="msg"></p>
+    <p><a class="btn primary" href="/">Go to the site</a></p>
+  </main>
+  <script>
+    const q = new URLSearchParams(location.search);
+    const ok = q.get('admin_consent') === 'True';
+    document.getElementById('title').textContent = ok ? 'Approved' : 'Not approved';
+    document.getElementById('msg').textContent = ok
+      ? 'Thanks! Everyone at UCSD can now sign in and sync their shifts.'
+      : (q.get('error_description') || q.get('error') || 'The approval did not complete.');
+  </script>
+</body>
+</html>

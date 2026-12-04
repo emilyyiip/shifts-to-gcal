@@ -1,0 +1,9 @@
+{
+  "azure_client_id": "PASTE-APPLICATION-CLIENT-ID-HERE",
+  "tenant": "organizations",
+  "calendar_name": "Shifts",
+  "team_names": [],
+  "days_back": 7,
+  "days_ahead": 90,
+  "reminder_minutes": 60
+}
