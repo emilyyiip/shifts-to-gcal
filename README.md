@@ -1,8 +1,23 @@
 # Shifts → Google Calendar
 
-A website for the UCSD community that keeps your **Microsoft Teams Shifts** in your
-**Google Calendar**. Sign in with your UCSD Microsoft account, connect Google, done.
-New, changed and deleted shifts sync every 15 minutes.
+Keeps your **Microsoft Teams Shifts** in your **Google Calendar**. There are two ways
+to run it — pick one:
+
+| | Needs UCSD IT approval? | Background sync? | For others too? | Setup |
+|---|---|---|---|---|
+| **Run-it-yourself tool** → [`local/README.md`](local/README.md) | **No** | Only while your computer is awake | Each person runs it on their own machine | Easiest |
+| **Shared website** (this README) | **Yes** — one admin approval | Yes, fully in the background | One site everyone uses | More involved |
+
+**If you just want your own shifts synced without involving IT, use the tool in
+[`local/`](local/README.md). The rest of this file is only for the shared website.**
+
+---
+
+## The shared website
+
+A website for the UCSD community. Sign in with your UCSD Microsoft account, connect
+Google, done. New, changed and deleted shifts sync every 15 minutes — but it can only
+read everyone's shifts in the background after a UCSD admin approves it once.
 
 ```
 Browser ──▶ Vercel (public/ + api/) ──▶ Microsoft Graph (read shifts, UCSD only)
