@@ -24,8 +24,6 @@
   .note{font-size:13px;color:var(--muted);margin-top:10px} .ok{color:var(--ok);font-weight:600}
   .count{font-size:17px;font-weight:700;margin:16px 0 0}
   .notice{font-size:13px;margin:0 0 20px;padding:10px 14px;border-radius:9px;background:color-mix(in srgb,var(--accent) 12%,transparent);border:1px solid color-mix(in srgb,var(--accent) 30%,transparent)}
-  .tabs label.rec{font-weight:600} .tag{font-size:12px;color:var(--accent);font-weight:700;margin-left:6px}
-  @media (prefers-color-scheme:dark){ .tag{color:var(--text)} }
   .tabs label{display:block;padding:4px 0} .tabs input{margin-right:8px}
   details{margin-top:10px} summary{cursor:pointer;color:var(--muted);font-size:13px}
   code{background:color-mix(in srgb,var(--muted) 20%,transparent);padding:1px 5px;border-radius:4px;font-size:12px}
@@ -95,20 +93,12 @@ function parseRange(s){
 const pad=n=>String(n).padStart(2,'0');
 const dayName=(y,mo,d)=>new Date(y,mo-1,d).toLocaleDateString('en-US',{weekday:'short'});
 
-// Which quarter to suggest, from today's date (handles the current or just-upcoming quarter).
-function recommendedQuarter(d=new Date()){
-  const y=d.getFullYear(), m=d.getMonth()+1, day=d.getDate();
-  if(m===12) return {season:'Winter', year:y+1};
-  if(m<=2) return {season:'Winter', year:y};
-  if(m===3) return day<21?{season:'Winter',year:y}:{season:'Spring',year:y};
-  if(m<=5) return {season:'Spring', year:y};
-  if(m===6) return day<15?{season:'Spring',year:y}:{season:'Summer',year:y};
-  if(m<=8) return {season:'Summer', year:y};
-  if(m===9) return day<21?{season:'Summer',year:y}:{season:'Fall',year:y};
-  return {season:'Fall', year:y};
+// Pull the quarter (e.g. "Winter 2027") out of the uploaded file's name, if present.
+function quarterFromName(filename){
+  const m=U(filename).match(/(winter|spring|summer|fall|autumn)\s*(\d{4})/i);
+  return m ? {label:`${m[1][0].toUpperCase()}${m[1].slice(1).toLowerCase()} ${m[2]}`, season:m[1], year:m[2]} : null;
 }
-const REC = recommendedQuarter();
-const recMatches = tab => new RegExp(REC.season+'\\s*'+REC.year,'i').test(tab);
+const tabMatchesQuarter = (tab, q) => new RegExp(q.season+'\\s*'+q.year,'i').test(tab);
 
 // Find schedule tables in a workbook: header row with DATE & TIME; name columns after
 // TIME whose header mentions ON-DUTY or DESK (skips roster/count/date columns).
@@ -163,21 +153,26 @@ $('file').addEventListener('change', async e=>{
   const f=e.target.files[0]; if(!f) return;
   const buf=await f.arrayBuffer();
   const wb=XLSX.read(buf,{type:'array'});
-  SCHEDULES=[];
+  const all=[];
   for(const tab of wb.SheetNames){
     const rows=XLSX.utils.sheet_to_json(wb.Sheets[tab],{header:1,raw:false,defval:''});
-    const sc=findSchedule(tab,rows); if(sc) SCHEDULES.push(sc);
+    const sc=findSchedule(tab,rows); if(sc) all.push(sc);
   }
+  // Use the quarter named in the file (e.g. "Winter 2027") to show only that quarter's tabs.
+  const q=quarterFromName(f.name);
+  const matched=q?all.filter(s=>tabMatchesQuarter(s.tab,q)):[];
+  SCHEDULES = matched.length ? matched : all;
+
   const box=$('tabs'); box.innerHTML='';
   SCHEDULES.forEach(s=>{
-    const rec=recMatches(s.tab);
     const l=document.createElement('label');
-    if(rec) l.className='rec';
-    l.innerHTML=`<input type="checkbox" value="${s.tab.replace(/"/g,'&quot;')}"> ${s.tab}${rec?'<span class="tag">recommended</span>':''}`;
+    l.innerHTML=`<input type="checkbox" value="${s.tab.replace(/"/g,'&quot;')}"> ${s.tab}`;
     l.querySelector('input').addEventListener('change',collectShifts);
     box.append(l);
   });
-  $('parsed').textContent = SCHEDULES.length ? `Found ${SCHEDULES.length} schedule tab(s).` : 'No schedule tables found (need a row with DATE and TIME columns).';
+  $('parsed').textContent = !all.length ? 'No schedule tables found (need a row with DATE and TIME columns).'
+    : (q && matched.length) ? `Showing ${matched.length} ${q.label} tab(s) (from the file name).`
+    : `Found ${SCHEDULES.length} schedule tab(s).`;
   $('tabsBox').classList.toggle('hidden', !SCHEDULES.length);
   collectShifts();
 });
