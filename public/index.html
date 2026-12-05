@@ -107,6 +107,19 @@ const pad=n=>String(n).padStart(2,'0');
 const dayName=(y,mo,d)=>new Date(y,mo-1,d).toLocaleDateString('en-US',{weekday:'short'});
 const fmt12=(h,m)=>{const mer=h>=12?'pm':'am';let hr=h%12;if(hr===0)hr=12;return m?`${hr}:${pad(m)} ${mer}`:`${hr} ${mer}`;};
 
+// A real RA name vs. a holiday/note sitting in the same column. Names are Title Case,
+// 1–4 words, no digits; notes have lowercase words, digits, or these keywords.
+const NAME_NOTE=/\b(date|day|duty|break|quarter|holiday|president|closed|university|recess|campus|arrives?|back|deadline|training|move|week|begins?|ends?|resumes?|mlk|covers?|lockout|depart|scheduled|no|notes?|exams?|final|instruction|title|event|shift|desk)\b/i;
+function isValidName(s){
+  if(!s) return false;
+  if(!/^[\p{L}\p{M}][\p{L}\p{M}'\- ]*$/u.test(s)) return false; // letters/spaces/'-' only (no digits, slashes, parens)
+  if(NAME_NOTE.test(s)) return false;
+  const w=s.split(/\s+/).filter(Boolean);
+  if(w.length<1||w.length>4) return false;
+  const P=new Set(['de','la','van','von','der','del','di','da']);
+  return w.every(x=>P.has(x.toLowerCase())||/^[A-Z]/.test(x));
+}
+
 // Pull the quarter (e.g. "Winter 2027") out of the uploaded file's name, if present.
 function quarterFromName(filename){
   const m=U(filename).match(/(winter|spring|summer|fall|autumn)\s*(\d{4})/i);
@@ -145,7 +158,7 @@ function collectShifts(){
       const r=sc.rows[i]||[]; const dd=parseDate(r[sc.di]); if(dd) cur=dd;
       const time=U(r[sc.ti]); if(!cur||!time||!/\d/.test(time)) continue;
       for(const c of sc.namecols){
-        const nm=U(r[c]); if(!nm||/^\[.*\]$/.test(nm)) continue; // skip [NEW RA]/[RETURNER]
+        const nm=U(r[c]); if(!isValidName(nm)) continue; // skip [NEW RA], holidays, notes
         SHIFTS.push({...cur, time, name:nm, summary:summaryFor(sc.header[c])});
       }
     }
