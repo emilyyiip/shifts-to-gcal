@@ -49,19 +49,11 @@
 
   <div class="step hidden" id="step3">
     <h2>3 · Add to your calendar</h2>
-    <div class="row">
-      <button class="btn" id="gadd">Add all to Google Calendar</button>
-      <button class="btn ghost" id="download">⬇ Download .ics instead</button>
-    </div>
-    <div id="gstatus" class="note"></div>
-    <details>
-      <summary>Set up the "Add to Google Calendar" button (one time)</summary>
-      <p class="note">Create an OAuth <b>Web</b> client in Google Cloud → add this page's address
-        (<code id="origin"></code>) to <b>Authorized JavaScript origins</b>, and
-        <code id="redir"></code> to <b>Authorized redirect URIs</b>. Paste the client ID here:</p>
-      <input id="clientId" type="text" placeholder="xxxx.apps.googleusercontent.com">
-      <p class="note">No setup? Use <b>Download .ics</b>, then in Google Calendar: ⚙ Settings → Import & export → Import.</p>
-    </details>
+    <button class="btn" id="download">⬇ Download calendar file (.ics)</button>
+    <p class="note">Then add it to <b>Google Calendar</b> (on a computer): open
+      <a href="https://calendar.google.com" target="_blank" rel="noopener">calendar.google.com</a> →
+      ⚙ <b>Settings → Import &amp; export → Import</b> → choose the file you just downloaded →
+      pick a calendar → <b>Import</b>. On a Mac, double-clicking the file opens the Calendar app instead, so use the import page for Google.</p>
   </div>
 </main>
 
@@ -72,16 +64,11 @@ let SHIFTS = [];         // [{y,m,d, time, name, summary}]
 let names = [];
 const $ = id => document.getElementById(id);
 
-$('origin').textContent = location.origin;
-$('redir').textContent = location.origin + '/oauth2';
-$('clientId').value = localStorage.getItem('raDutyClientId') || '';
-$('clientId').addEventListener('input', e => localStorage.setItem('raDutyClientId', e.target.value.trim()));
-
 const U = s => (s==null?'':String(s)).trim();
 function parseDate(v){
   const s = U(v);
-  let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);        if(m) return {y:+m[1],mo:+m[2],d:+m[3]};
-  m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);           if(m) return {y:+m[3],mo:+m[1],d:+m[2]};
+  let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);         if(m) return {y:+m[1],mo:+m[2],d:+m[3]};
+  m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})/);         if(m){ let y=+m[3]; if(y<100) y+=2000; return {y,mo:+m[1],d:+m[2]}; }
   return null;
 }
 function parseRange(s){
@@ -186,7 +173,6 @@ function renderPreview(){
     ul.append(li);
   });
   $('step3').classList.toggle('hidden', !evs.length);
-  $('gstatus').textContent='';
 }
 
 // --- Download .ics ---
@@ -205,40 +191,6 @@ $('download').addEventListener('click', ()=>{
   a.download=`${name.replace(/\s+/g,'-')}-duty.ics`; a.click(); URL.revokeObjectURL(a.href);
 });
 
-// --- Add to Google Calendar (in-browser OAuth, no server) ---
-function getToken(clientId){
-  return new Promise((resolve,reject)=>{
-    const p=new URLSearchParams({client_id:clientId,redirect_uri:location.origin+'/oauth2',
-      response_type:'token',scope:'https://www.googleapis.com/auth/calendar.events',
-      include_granted_scopes:'true',prompt:'consent',state:'ra'});
-    const w=window.open('https://accounts.google.com/o/oauth2/v2/auth?'+p,'gauth','width=500,height=640');
-    if(!w) return reject(new Error('Popup blocked — allow popups for this site.'));
-    const onMsg=ev=>{ if(ev.origin!==location.origin||ev.data?.source!=='ra-duty-oauth') return;
-      window.removeEventListener('message',onMsg);
-      ev.data.token ? resolve(ev.data.token) : reject(new Error(ev.data.err||'Sign-in cancelled')); };
-    window.addEventListener('message',onMsg);
-  });
-}
-$('gadd').addEventListener('click', async ()=>{
-  const name=$('name').value, evs=eventsFor(name); if(!evs.length) return;
-  const clientId=($('clientId').value||'').trim();
-  if(!clientId){ $('gstatus').innerHTML='First set up the button below (one time), or use <b>Download .ics</b>.'; $('clientId').focus(); return; }
-  const btn=$('gadd'); btn.disabled=true; $('gstatus').textContent='Opening Google sign-in…';
-  try{
-    const token=await getToken(clientId);
-    let done=0;
-    for(const e of evs){
-      const r=await fetch('https://www.googleapis.com/calendar/v3/calendars/primary/events',{
-        method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
-        body:JSON.stringify({summary:e.summary,description:`${name} — ${e.summary}`,
-          start:{dateTime:e.start,timeZone:TZ},end:{dateTime:e.end,timeZone:TZ}})});
-      if(!r.ok) throw new Error('Google Calendar error '+r.status+': '+(await r.text()).slice(0,140));
-      done++; $('gstatus').textContent=`Adding… ${done}/${evs.length}`;
-    }
-    $('gstatus').innerHTML=`<span class="ok">✓ Added ${done} shift(s) to your Google Calendar.</span>`;
-  }catch(err){ $('gstatus').textContent=err.message; }
-  finally{ btn.disabled=false; }
-});
 </script>
 </body>
 </html>
