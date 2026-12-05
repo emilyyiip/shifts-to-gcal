@@ -23,6 +23,7 @@
   ul.shifts li:first-child{border-top:0} .when{font-weight:600} .muted{color:var(--muted)} .hidden{display:none!important}
   .note{font-size:13px;color:var(--muted);margin-top:10px} .ok{color:var(--ok);font-weight:600}
   .count{font-size:17px;font-weight:700;margin:16px 0 0}
+  .notice{font-size:13px;margin:0 0 20px;padding:10px 14px;border-radius:9px;background:color-mix(in srgb,var(--accent) 12%,transparent);border:1px solid color-mix(in srgb,var(--accent) 30%,transparent)}
   .tabs label.rec{font-weight:600} .tag{font-size:12px;color:var(--accent);font-weight:700;margin-left:6px}
   @media (prefers-color-scheme:dark){ .tag{color:var(--text)} }
   .tabs label{display:block;padding:4px 0} .tabs input{margin-right:8px}
@@ -35,6 +36,7 @@
 <main>
   <h1>RA Duty → Google Calendar</h1>
   <p class="sub">Hi everyone, drop the duty schedule below by downloading the sheet as an Excel workbook, selecting which tabs to include into your calendar, choosing your name, downloading the .ics file, and importing it into your gcal by going to My calendars on the bottom left, choosing which calendar, going to the three dots to the right, go to settings and sharing, and import &amp; export then importing the file!</p>
+  <p class="notice">Please keep in mind this is not dynamic, as in it does not capture duty swaps since swaps are done on Teams and not through this Google Sheet. Therefore, all your data is secure, but you will have to add and delete shifts if you swap. This tool is still under maintenance and only works for Sixth College shifts, so please do not share it externally!</p>
 
   <div class="step">
     <h2>1 · Upload the schedule</h2>
