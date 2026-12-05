@@ -106,6 +106,7 @@ function parseRange(s){
 }
 const pad=n=>String(n).padStart(2,'0');
 const dayName=(y,mo,d)=>new Date(y,mo-1,d).toLocaleDateString('en-US',{weekday:'short'});
+const fmt12=(h,m)=>{const mer=h>=12?'pm':'am';let hr=h%12;if(hr===0)hr=12;return m?`${hr}:${pad(m)} ${mer}`:`${hr} ${mer}`;};
 
 // Pull the quarter (e.g. "Winter 2027") out of the uploaded file's name, if present.
 function quarterFromName(filename){
@@ -208,7 +209,7 @@ function renderPreview(){
   evs.forEach(e=>{
     const li=document.createElement('li');
     li.innerHTML=`<span class="when">${dayName(e.y,e.mo,e.d)} ${e.mo}/${e.d}/${e.y}</span>
-      <span>${pad(e.r.sh)}:${pad(e.r.sm)}–${pad(e.r.eh)}:${pad(e.r.em)}</span>
+      <span>${fmt12(e.r.sh,e.r.sm)} to ${fmt12(e.r.eh,e.r.em)}</span>
       <span class="muted">${e.summary}</span>`;
     ul.append(li);
   });
