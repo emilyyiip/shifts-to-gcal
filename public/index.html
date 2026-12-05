@@ -242,7 +242,7 @@ $('download').addEventListener('click', ()=>{
   // UID tied to the shift itself (person + start + type) so re-imports update in place and
   // a later quarter never collides with an earlier one.
   evs.forEach(e=>L.push('BEGIN:VEVENT',`UID:${name.replace(/\W/g,'')}-${f(e.start)}-${e.summary.replace(/\W/g,'')}@ra-duty`,`DTSTAMP:${ds}`,
-    `DTSTART;TZID=${TZ}:${f(e.start)}`,`DTEND;TZID=${TZ}:${f(e.end)}`,`SUMMARY:${e.summary}`,'END:VEVENT'));
+    `DTSTART;TZID=${TZ}:${f(e.start)}`,`DTEND;TZID=${TZ}:${f(e.end)}`,`SUMMARY:${name} – ${e.summary}`,'END:VEVENT'));
   L.push('END:VCALENDAR');
   const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([L.join('\r\n')+'\r\n'],{type:'text/calendar'}));
   a.download=`${name.replace(/\s+/g,'-')}-duty.ics`; a.click(); URL.revokeObjectURL(a.href);
