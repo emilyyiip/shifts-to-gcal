@@ -1,95 +1,230 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Shifts → Google Calendar</title>
-  <meta name="description" content="Automatically sync your UCSD Microsoft Teams Shifts to Google Calendar.">
-  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/style.css">
-  <script src="/app.js" defer></script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RA Duty → Google Calendar</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<script src="vendor/xlsx.full.min.js"></script>
+<style>
+  :root { --bg:#f4f6fa; --card:#fff; --text:#16213a; --muted:#5d6779; --line:#e3e7ee; --accent:#182b49; --accent-t:#fff; --ok:#1f9d55; color-scheme:light dark; }
+  @media (prefers-color-scheme:dark){ :root{ --bg:#0f1420; --card:#182030; --text:#e8ecf3; --muted:#9aa4b5; --line:#2a3448; --accent:#ffcd00; --accent-t:#182b49; } }
+  *{box-sizing:border-box} body{margin:0;min-height:100vh;padding:40px 16px;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+  main{max-width:660px;margin:0 auto;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:28px;box-shadow:0 8px 24px rgb(0 0 0/.05)}
+  h1{font-size:22px;margin:0 0 4px} .sub{color:var(--muted);margin:0 0 20px}
+  .step{border-top:1px solid var(--line);padding:18px 0} .step:first-of-type{border-top:0}
+  .step h2{font-size:13px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin:0 0 10px}
+  input[type=file]{font:inherit}
+  select,input[type=search],input[type=text]{font:inherit;padding:9px 12px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--text);width:100%}
+  .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+  .btn{display:inline-flex;align-items:center;gap:8px;padding:11px 18px;border:1px solid var(--accent);border-radius:9px;background:var(--accent);color:var(--accent-t);font:inherit;font-weight:700;cursor:pointer;text-decoration:none}
+  .btn:disabled{opacity:.5;cursor:default} .btn.ghost{background:transparent;color:var(--text);border-color:var(--line);font-weight:600}
+  ul.shifts{list-style:none;padding:0;margin:14px 0 0} ul.shifts li{display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-top:1px solid var(--line)}
+  ul.shifts li:first-child{border-top:0} .when{font-weight:600} .muted{color:var(--muted)} .hidden{display:none!important}
+  .note{font-size:13px;color:var(--muted);margin-top:10px} .ok{color:var(--ok);font-weight:600}
+  .count{font-size:17px;font-weight:700;margin:16px 0 0}
+  .reco{margin:0 0 18px;padding:10px 14px;border-radius:9px;font-size:14px;background:color-mix(in srgb,var(--accent) 14%,transparent);border:1px solid color-mix(in srgb,var(--accent) 35%,transparent)}
+  .tabs label.rec{font-weight:600} .tag{font-size:12px;color:var(--accent);font-weight:700;margin-left:6px}
+  @media (prefers-color-scheme:dark){ .tag{color:var(--text)} }
+  .tabs label{display:block;padding:4px 0} .tabs input{margin-right:8px}
+  details{margin-top:10px} summary{cursor:pointer;color:var(--muted);font-size:13px}
+  code{background:color-mix(in srgb,var(--muted) 20%,transparent);padding:1px 5px;border-radius:4px;font-size:12px}
+  .foot{max-width:660px;margin:18px auto 0;text-align:center;font-size:13px;color:var(--muted)} .foot a{color:inherit}
+</style>
 </head>
 <body>
-  <main class="card">
-    <header class="brand">
-      <img src="/favicon.svg" alt="" width="40" height="40">
-      <div>
-        <h1>Shifts → Google Calendar</h1>
-        <p class="sub">Keeps your Teams Shifts in your Google Calendar, automatically.</p>
-      </div>
-    </header>
+<main>
+  <h1>RA Duty → Google Calendar</h1>
+  <p class="sub">Drop in the duty-schedule spreadsheet, pick your name, and add your shifts to Google Calendar. Everything runs in your browser — the file never leaves your device.</p>
+  <div id="reco" class="reco"></div>
 
-    <div id="banner" class="banner" hidden></div>
+  <div class="step">
+    <h2>1 · Upload the schedule</h2>
+    <input id="file" type="file" accept=".xlsx,.xls,.csv">
+    <div id="parsed" class="note"></div>
+    <div id="tabsBox" class="hidden"><p class="note">Which schedule(s) to include:</p><div id="tabs" class="tabs"></div></div>
+  </div>
 
-    <!-- Loading -->
-    <section data-view="loading">
-      <p class="muted">Loading…</p>
-    </section>
+  <div class="step hidden" id="step2">
+    <h2>2 · Pick your name</h2>
+    <div class="row">
+      <input id="search" type="search" placeholder="Type to filter…" style="flex:1;min-width:160px">
+      <select id="name" style="flex:2;min-width:200px"></select>
+    </div>
+    <p id="count" class="count"></p>
+    <ul class="shifts" id="preview"></ul>
+  </div>
 
-    <!-- Step 1: sign in with Microsoft -->
-    <section data-view="signin" hidden>
-      <ol class="steps">
-        <li class="current"><strong>Sign in with your UCSD Microsoft account</strong><span>so we can read your published shifts</span></li>
-        <li><strong>Connect Google Calendar</strong><span>we create a separate “Shifts” calendar</span></li>
-        <li><strong>Done</strong><span>changes sync every 15 minutes</span></li>
-      </ol>
-      <a class="btn primary" href="/api/auth/login">
-        <svg viewBox="0 0 21 21" width="18" height="18" aria-hidden="true"><path fill="#f25022" d="M1 1h9v9H1z"/><path fill="#7fba00" d="M11 1h9v9h-9z"/><path fill="#00a4ef" d="M1 11h9v9H1z"/><path fill="#ffb900" d="M11 11h9v9h-9z"/></svg>
-        Sign in with Microsoft
-      </a>
-      <p class="fine">Only UCSD accounts can sign in. We only read your shifts; we never change anything in Teams.</p>
-    </section>
+  <div class="step hidden" id="step3">
+    <h2>3 · Add to your calendar</h2>
+    <button class="btn" id="download">⬇ Download calendar file (.ics)</button>
+    <p class="note">Then add it to <b>Google Calendar</b> (on a computer): open
+      <a href="https://calendar.google.com" target="_blank" rel="noopener">calendar.google.com</a> →
+      ⚙ <b>Settings → Import &amp; export → Import</b> → choose the file you just downloaded →
+      pick a calendar → <b>Import</b>. On a Mac, double-clicking the file opens the Calendar app instead, so use the import page for Google.</p>
+  </div>
+</main>
 
-    <!-- Step 2: connect Google -->
-    <section data-view="connect" hidden>
-      <p>Signed in as <strong data-field="name"></strong> <span class="muted" data-field="email"></span></p>
-      <ol class="steps">
-        <li class="done"><strong>Signed in with Microsoft</strong></li>
-        <li class="current"><strong>Connect Google Calendar</strong><span>we create a separate “<span data-field="calendarName"></span>” calendar and only touch that one</span></li>
-        <li><strong>Done</strong><span>changes sync every 15 minutes</span></li>
-      </ol>
-      <a class="btn primary" href="/api/google/connect">
-        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.4h6.5a5.5 5.5 0 0 1-2.4 3.6v3h3.9c2.2-2.1 3.5-5.1 3.5-8.7z"/><path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-2.9l-3.9-3a7.2 7.2 0 0 1-10.8-3.8h-4v3.1A12 12 0 0 0 12 24z"/><path fill="#FBBC05" d="M5.3 14.3a7.2 7.2 0 0 1 0-4.6V6.6h-4a12 12 0 0 0 0 10.8l4-3.1z"/><path fill="#EA4335" d="M12 4.8c1.8 0 3.3.6 4.6 1.8l3.4-3.4A12 12 0 0 0 1.3 6.6l4 3.1A7.2 7.2 0 0 1 12 4.8z"/></svg>
-        Connect Google Calendar
-      </a>
-      <p class="fine"><button class="link" data-action="signout">Sign out</button></p>
-    </section>
+<footer class="foot">
+  <a href="https://github.com/emilyyiip/shifts-to-gcal" target="_blank" rel="noopener">View on GitHub</a>
+  · Contact <a href="mailto:emyip@ucsd.edu">emyip@ucsd.edu</a> for maintenance
+</footer>
 
-    <!-- Step 3: connected -->
-    <section data-view="connected" hidden>
-      <div class="status">
-        <span class="dot" data-field="dot"></span>
-        <div>
-          <strong data-field="statusTitle"></strong>
-          <div class="muted" data-field="statusDetail"></div>
-        </div>
-        <button class="btn" data-action="sync">Sync now</button>
-      </div>
+<script>
+const TZ = 'America/Los_Angeles';
+let SCHEDULES = [];      // [{tab, rows, di, ti, namecols, header}]
+let SHIFTS = [];         // [{y,m,d, time, name, summary}]
+let names = [];
+const $ = id => document.getElementById(id);
 
-      <dl class="accounts">
-        <dt>Teams</dt><dd><span data-field="name"></span> <span class="muted" data-field="email"></span></dd>
-        <dt>Google</dt><dd><span data-field="googleEmail"></span> → “<span data-field="calendarName"></span>” calendar</dd>
-      </dl>
+const U = s => (s==null?'':String(s)).trim();
+function parseDate(v){
+  const s = U(v);
+  let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);         if(m) return {y:+m[1],mo:+m[2],d:+m[3]};
+  m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})/);         if(m){ let y=+m[3]; if(y<100) y+=2000; return {y,mo:+m[1],d:+m[2]}; }
+  return null;
+}
+function parseRange(s){
+  s=U(s).toLowerCase().replace(/[–—]/g,'-'); const p=s.split('-'); if(p.length<2) return null;
+  const hm=x=>{const m=x.trim().match(/(\d{1,2})(?::(\d{2}))?\s*(am|pm)?/);return m?{h:+m[1],m:+(m[2]||0),mer:m[3]}:null;};
+  const A=hm(p[0]), B=hm(p[1]); if(!A||!B) return null;
+  if(!B.mer) B.mer='pm'; if(!A.mer) A.mer=A.h>B.h?'am':B.mer;
+  const t=(h,mer)=>(h===12?0:h)+(mer==='pm'?12:0);
+  return {sh:t(A.h,A.mer),sm:A.m,eh:t(B.h,B.mer),em:B.m};
+}
+const pad=n=>String(n).padStart(2,'0');
+const dayName=(y,mo,d)=>new Date(y,mo-1,d).toLocaleDateString('en-US',{weekday:'short'});
 
-      <h2>Upcoming shifts</h2>
-      <ul class="shifts" data-field="shifts"></ul>
+// Which quarter to suggest, from today's date (handles the current or just-upcoming quarter).
+function recommendedQuarter(d=new Date()){
+  const y=d.getFullYear(), m=d.getMonth()+1, day=d.getDate();
+  if(m===12) return {season:'Winter', year:y+1};
+  if(m<=2) return {season:'Winter', year:y};
+  if(m===3) return day<21?{season:'Winter',year:y}:{season:'Spring',year:y};
+  if(m<=5) return {season:'Spring', year:y};
+  if(m===6) return day<15?{season:'Spring',year:y}:{season:'Summer',year:y};
+  if(m<=8) return {season:'Summer', year:y};
+  if(m===9) return day<21?{season:'Summer',year:y}:{season:'Fall',year:y};
+  return {season:'Fall', year:y};
+}
+const REC = recommendedQuarter();
+const recMatches = tab => new RegExp(REC.season+'\\s*'+REC.year,'i').test(tab);
+$('reco').textContent = `📅 Recommended: ${REC.season} ${REC.year} — based on today’s date. Check that schedule’s tab(s) below.`;
 
-      <footer class="actions">
-        <button class="link" data-action="signout">Sign out</button>
-        <button class="link danger" data-action="disconnect-open">Stop syncing…</button>
-      </footer>
+// Find schedule tables in a workbook: header row with DATE & TIME; name columns after
+// TIME whose header mentions ON-DUTY or DESK (skips roster/count/date columns).
+function findSchedule(tab, rows){
+  for(let i=0;i<rows.length;i++){
+    const up=(rows[i]||[]).map(c=>U(c).toUpperCase());
+    const di=up.indexOf('DATE'), ti=up.indexOf('TIME');
+    if(di>=0 && ti>=0){
+      const header=rows[i].map(U);
+      const namecols=[]; for(let c=ti+1;c<header.length;c++){const h=header[c].toUpperCase(); if(h.includes('ON-DUTY')||h.includes('DESK')) namecols.push(c);}
+      if(namecols.length) return {tab, rows, di, ti, namecols, header, headerRow:i};
+    }
+  }
+  return null;
+}
+function summaryFor(header){
+  const h=header.toUpperCase();
+  if(h.includes('DESK')) return 'Desk Shift';
+  if(h.includes('ON-DUTY')) return 'Building Duty ('+header.split(/\sRA/i)[0].trim()+')';
+  return U(header)||'Duty Shift';
+}
 
-      <div class="confirm" data-field="confirm" hidden>
-        <p><strong>Stop syncing and delete your data from this site?</strong></p>
-        <label><input type="checkbox" data-field="deleteCalendar" checked> Also delete the “<span data-field="calendarName"></span>” calendar from Google</label>
-        <div class="row">
-          <button class="btn danger" data-action="disconnect">Stop syncing</button>
-          <button class="btn" data-action="disconnect-cancel">Cancel</button>
-        </div>
-      </div>
-    </section>
-  </main>
+function collectShifts(){
+  SHIFTS=[];
+  const picked=[...document.querySelectorAll('#tabs input:checked')].map(c=>c.value);
+  for(const sc of SCHEDULES){
+    if(!picked.includes(sc.tab)) continue;
+    let cur=null;
+    for(let i=sc.headerRow+1;i<sc.rows.length;i++){
+      const r=sc.rows[i]||[]; const dd=parseDate(r[sc.di]); if(dd) cur=dd;
+      const time=U(r[sc.ti]); if(!cur||!time||!/\d/.test(time)) continue;
+      for(const c of sc.namecols){
+        const nm=U(r[c]); if(!nm||/^\[.*\]$/.test(nm)) continue; // skip [NEW RA]/[RETURNER]
+        SHIFTS.push({...cur, time, name:nm, summary:summaryFor(sc.header[c])});
+      }
+    }
+  }
+  names=[...new Set(SHIFTS.map(s=>s.name))].sort((a,b)=>a.localeCompare(b));
+  fillNames($('search').value||'');
+  $('step2').classList.toggle('hidden', !SHIFTS.length);
+}
 
-  <p class="foot"><a href="/privacy">Privacy</a> · Not affiliated with or endorsed by UC San Diego, Microsoft, or Google.</p>
+function eventsFor(name){
+  return SHIFTS.filter(s=>s.name===name).map(s=>{
+    const r=parseRange(s.time); if(!r) return null;
+    return {...s, start:`${s.y}-${pad(s.mo)}-${pad(s.d)}T${pad(r.sh)}${':'}${pad(r.sm)}:00`,
+            end:`${s.y}-${pad(s.mo)}-${pad(s.d)}T${pad(r.eh)}:${pad(r.em)}:00`, r};
+  }).filter(Boolean).sort((a,b)=>a.start.localeCompare(b.start));
+}
+
+$('file').addEventListener('change', async e=>{
+  const f=e.target.files[0]; if(!f) return;
+  const buf=await f.arrayBuffer();
+  const wb=XLSX.read(buf,{type:'array'});
+  SCHEDULES=[];
+  for(const tab of wb.SheetNames){
+    const rows=XLSX.utils.sheet_to_json(wb.Sheets[tab],{header:1,raw:false,defval:''});
+    const sc=findSchedule(tab,rows); if(sc) SCHEDULES.push(sc);
+  }
+  const box=$('tabs'); box.innerHTML='';
+  SCHEDULES.forEach(s=>{
+    const rec=recMatches(s.tab);
+    const l=document.createElement('label');
+    if(rec) l.className='rec';
+    l.innerHTML=`<input type="checkbox" value="${s.tab.replace(/"/g,'&quot;')}"> ${s.tab}${rec?'<span class="tag">recommended</span>':''}`;
+    l.querySelector('input').addEventListener('change',collectShifts);
+    box.append(l);
+  });
+  $('parsed').textContent = SCHEDULES.length ? `Found ${SCHEDULES.length} schedule tab(s).` : 'No schedule tables found (need a row with DATE and TIME columns).';
+  $('tabsBox').classList.toggle('hidden', !SCHEDULES.length);
+  collectShifts();
+});
+
+function fillNames(filter){
+  const sel=$('name'); const f=filter.toLowerCase(); sel.innerHTML='';
+  names.filter(n=>n.toLowerCase().includes(f)).forEach(n=>{const o=document.createElement('option');o.value=n;o.textContent=n;sel.append(o);});
+  renderPreview();
+}
+$('search').addEventListener('input', e=>fillNames(e.target.value));
+$('name').addEventListener('change', renderPreview);
+
+function renderPreview(){
+  const who=$('name').value;
+  const evs=who?eventsFor(who):[];
+  const desk=evs.filter(e=>/desk/i.test(e.summary)).length, bld=evs.length-desk;
+  $('count').textContent = who ? `${who}: ${evs.length} shift${evs.length===1?'':'s'} (${desk} desk, ${bld} building)` : '';
+  const ul=$('preview'); ul.innerHTML='';
+  evs.forEach(e=>{
+    const li=document.createElement('li');
+    li.innerHTML=`<span class="when">${dayName(e.y,e.mo,e.d)} ${e.mo}/${e.d}/${e.y}</span>
+      <span>${pad(e.r.sh)}:${pad(e.r.sm)}–${pad(e.r.eh)}:${pad(e.r.em)}</span>
+      <span class="muted">${e.summary}</span>`;
+    ul.append(li);
+  });
+  $('step3').classList.toggle('hidden', !evs.length);
+}
+
+// --- Download .ics ---
+$('download').addEventListener('click', ()=>{
+  const name=$('name').value, evs=eventsFor(name); if(!evs.length) return;
+  const L=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//RA Duty//EN','CALSCALE:GREGORIAN',
+    'BEGIN:VTIMEZONE','TZID:America/Los_Angeles',
+    'BEGIN:DAYLIGHT','TZOFFSETFROM:-0800','TZOFFSETTO:-0700','TZNAME:PDT','DTSTART:19700308T020000','RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=2SU','END:DAYLIGHT',
+    'BEGIN:STANDARD','TZOFFSETFROM:-0700','TZOFFSETTO:-0800','TZNAME:PST','DTSTART:19701101T020000','RRULE:FREQ=YEARLY;BYMONTH=11;BYDAY=1SU','END:STANDARD','END:VTIMEZONE'];
+  const ds=new Date().toISOString().replace(/[-:]/g,'').split('.')[0]+'Z';
+  const f=s=>s.replace(/[-:]/g,'');
+  // UID tied to the shift itself (person + start + type) so re-imports update in place and
+  // a later quarter never collides with an earlier one.
+  evs.forEach(e=>L.push('BEGIN:VEVENT',`UID:${name.replace(/\W/g,'')}-${f(e.start)}-${e.summary.replace(/\W/g,'')}@ra-duty`,`DTSTAMP:${ds}`,
+    `DTSTART;TZID=${TZ}:${f(e.start)}`,`DTEND;TZID=${TZ}:${f(e.end)}`,`SUMMARY:${e.summary}`,'END:VEVENT'));
+  L.push('END:VCALENDAR');
+  const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([L.join('\r\n')+'\r\n'],{type:'text/calendar'}));
+  a.download=`${name.replace(/\s+/g,'-')}-duty.ics`; a.click(); URL.revokeObjectURL(a.href);
+});
+
+</script>
 </body>
 </html>

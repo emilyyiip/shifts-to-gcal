@@ -1,20 +1,4 @@
-# secrets & tokens — never commit
-.env
-.env.local
-.env*.local
-config.json
-google_credentials.json
-.google_token.json
-.ms_token_cache.json
-
 node_modules/
 .vercel/
-.venv/
-sync.log
-__pycache__/
 .DS_Store
-
-# local run-it-yourself tool: per-machine data & credentials
-local/.data/
-local/google_credentials.json
-local/config.json
+*.ics
