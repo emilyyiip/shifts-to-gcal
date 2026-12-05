@@ -23,7 +23,6 @@
   ul.shifts li:first-child{border-top:0} .when{font-weight:600} .muted{color:var(--muted)} .hidden{display:none!important}
   .note{font-size:13px;color:var(--muted);margin-top:10px} .ok{color:var(--ok);font-weight:600}
   .count{font-size:17px;font-weight:700;margin:16px 0 0}
-  .reco{margin:0 0 18px;padding:10px 14px;border-radius:9px;font-size:14px;background:color-mix(in srgb,var(--accent) 14%,transparent);border:1px solid color-mix(in srgb,var(--accent) 35%,transparent)}
   .tabs label.rec{font-weight:600} .tag{font-size:12px;color:var(--accent);font-weight:700;margin-left:6px}
   @media (prefers-color-scheme:dark){ .tag{color:var(--text)} }
   .tabs label{display:block;padding:4px 0} .tabs input{margin-right:8px}
@@ -36,7 +35,6 @@
 <main>
   <h1>RA Duty → Google Calendar</h1>
   <p class="sub">Drop in the duty-schedule spreadsheet, pick your name, and add your shifts to Google Calendar. Everything runs in your browser — the file never leaves your device.</p>
-  <div id="reco" class="reco"></div>
 
   <div class="step">
     <h2>1 · Upload the schedule</h2>
@@ -109,7 +107,6 @@ function recommendedQuarter(d=new Date()){
 }
 const REC = recommendedQuarter();
 const recMatches = tab => new RegExp(REC.season+'\\s*'+REC.year,'i').test(tab);
-$('reco').textContent = `📅 Recommended: ${REC.season} ${REC.year} — based on today’s date. Check that schedule’s tab(s) below.`;
 
 // Find schedule tables in a workbook: header row with DATE & TIME; name columns after
 // TIME whose header mentions ON-DUTY or DESK (skips roster/count/date columns).
