@@ -21,6 +21,7 @@
   ul.shifts{list-style:none;padding:0;margin:14px 0 0} ul.shifts li{display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-top:1px solid var(--line)}
   ul.shifts li:first-child{border-top:0} .when{font-weight:600} .muted{color:var(--muted)} .hidden{display:none!important}
   .note{font-size:13px;color:var(--muted);margin-top:10px} .ok{color:var(--ok);font-weight:600}
+  .count{font-size:17px;font-weight:700;margin:16px 0 0}
   .tabs label{display:block;padding:4px 0} .tabs input{margin-right:8px}
   details{margin-top:10px} summary{cursor:pointer;color:var(--muted);font-size:13px}
   code{background:color-mix(in srgb,var(--muted) 20%,transparent);padding:1px 5px;border-radius:4px;font-size:12px}
@@ -44,6 +45,7 @@
       <input id="search" type="search" placeholder="Type to filter…" style="flex:1;min-width:160px">
       <select id="name" style="flex:2;min-width:200px"></select>
     </div>
+    <p id="count" class="count"></p>
     <ul class="shifts" id="preview"></ul>
   </div>
 
@@ -98,7 +100,7 @@ function findSchedule(tab, rows){
 }
 function summaryFor(header){
   const h=header.toUpperCase();
-  if(h.includes('DESK')) return 'RA Desk Shift';
+  if(h.includes('DESK')) return 'Desk Shift';
   if(h.includes('ON-DUTY')) return 'Building Duty ('+header.split(/\sRA/i)[0].trim()+')';
   return U(header)||'Duty Shift';
 }
@@ -163,7 +165,10 @@ $('search').addEventListener('input', e=>fillNames(e.target.value));
 $('name').addEventListener('change', renderPreview);
 
 function renderPreview(){
-  const evs=$('name').value?eventsFor($('name').value):[];
+  const who=$('name').value;
+  const evs=who?eventsFor(who):[];
+  const desk=evs.filter(e=>/desk/i.test(e.summary)).length, bld=evs.length-desk;
+  $('count').textContent = who ? `${who}: ${evs.length} shift${evs.length===1?'':'s'} (${desk} desk, ${bld} building)` : '';
   const ul=$('preview'); ul.innerHTML='';
   evs.forEach(e=>{
     const li=document.createElement('li');
@@ -184,7 +189,9 @@ $('download').addEventListener('click', ()=>{
     'BEGIN:STANDARD','TZOFFSETFROM:-0700','TZOFFSETTO:-0800','TZNAME:PST','DTSTART:19701101T020000','RRULE:FREQ=YEARLY;BYMONTH=11;BYDAY=1SU','END:STANDARD','END:VTIMEZONE'];
   const ds=new Date().toISOString().replace(/[-:]/g,'').split('.')[0]+'Z';
   const f=s=>s.replace(/[-:]/g,'');
-  evs.forEach((e,i)=>L.push('BEGIN:VEVENT',`UID:${name.replace(/\W/g,'')}-${i}@ra-duty`,`DTSTAMP:${ds}`,
+  // UID tied to the shift itself (person + start + type) so re-imports update in place and
+  // a later quarter never collides with an earlier one.
+  evs.forEach(e=>L.push('BEGIN:VEVENT',`UID:${name.replace(/\W/g,'')}-${f(e.start)}-${e.summary.replace(/\W/g,'')}@ra-duty`,`DTSTAMP:${ds}`,
     `DTSTART;TZID=${TZ}:${f(e.start)}`,`DTEND;TZID=${TZ}:${f(e.end)}`,`SUMMARY:${e.summary}`,'END:VEVENT'));
   L.push('END:VCALENDAR');
   const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([L.join('\r\n')+'\r\n'],{type:'text/calendar'}));
