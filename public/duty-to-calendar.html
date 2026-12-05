@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RA Duty → Google Calendar</title>
+<script src="vendor/xlsx.full.min.js"></script>
+<style>
+  :root { --bg:#f4f6fa; --card:#fff; --text:#16213a; --muted:#5d6779; --line:#e3e7ee; --accent:#182b49; --accent-t:#fff; --ok:#1f9d55; color-scheme:light dark; }
+  @media (prefers-color-scheme:dark){ :root{ --bg:#0f1420; --card:#182030; --text:#e8ecf3; --muted:#9aa4b5; --line:#2a3448; --accent:#ffcd00; --accent-t:#182b49; } }
+  *{box-sizing:border-box} body{margin:0;min-height:100vh;padding:40px 16px;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+  main{max-width:660px;margin:0 auto;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:28px;box-shadow:0 8px 24px rgb(0 0 0/.05)}
+  h1{font-size:22px;margin:0 0 4px} .sub{color:var(--muted);margin:0 0 20px}
+  .step{border-top:1px solid var(--line);padding:18px 0} .step:first-of-type{border-top:0}
+  .step h2{font-size:13px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin:0 0 10px}
+  input[type=file]{font:inherit}
+  select,input[type=search],input[type=text]{font:inherit;padding:9px 12px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--text);width:100%}
+  .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+  .btn{display:inline-flex;align-items:center;gap:8px;padding:11px 18px;border:1px solid var(--accent);border-radius:9px;background:var(--accent);color:var(--accent-t);font:inherit;font-weight:700;cursor:pointer;text-decoration:none}
+  .btn:disabled{opacity:.5;cursor:default} .btn.ghost{background:transparent;color:var(--text);border-color:var(--line);font-weight:600}
+  ul.shifts{list-style:none;padding:0;margin:14px 0 0} ul.shifts li{display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-top:1px solid var(--line)}
+  ul.shifts li:first-child{border-top:0} .when{font-weight:600} .muted{color:var(--muted)} .hidden{display:none!important}
+  .note{font-size:13px;color:var(--muted);margin-top:10px} .ok{color:var(--ok);font-weight:600}
+  .tabs label{display:block;padding:4px 0} .tabs input{margin-right:8px}
+  details{margin-top:10px} summary{cursor:pointer;color:var(--muted);font-size:13px}
+  code{background:color-mix(in srgb,var(--muted) 20%,transparent);padding:1px 5px;border-radius:4px;font-size:12px}
+</style>
+</head>
+<body>
+<main>
+  <h1>RA Duty → Google Calendar</h1>
+  <p class="sub">Drop in the duty-schedule spreadsheet, pick your name, and add your shifts to Google Calendar. Everything runs in your browser — the file never leaves your device.</p>
+
+  <div class="step">
+    <h2>1 · Upload the schedule</h2>
+    <input id="file" type="file" accept=".xlsx,.xls,.csv">
+    <div id="parsed" class="note"></div>
+    <div id="tabsBox" class="hidden"><p class="note">Which schedule(s) to include:</p><div id="tabs" class="tabs"></div></div>
+  </div>
+
+  <div class="step hidden" id="step2">
+    <h2>2 · Pick your name</h2>
+    <div class="row">
+      <input id="search" type="search" placeholder="Type to filter…" style="flex:1;min-width:160px">
+      <select id="name" style="flex:2;min-width:200px"></select>
+    </div>
+    <ul class="shifts" id="preview"></ul>
+  </div>
+
+  <div class="step hidden" id="step3">
+    <h2>3 · Add to your calendar</h2>
+    <div class="row">
+      <button class="btn" id="gadd">Add all to Google Calendar</button>
+      <button class="btn ghost" id="download">⬇ Download .ics instead</button>
+    </div>
+    <div id="gstatus" class="note"></div>
+    <details>
+      <summary>Set up the "Add to Google Calendar" button (one time)</summary>
+      <p class="note">Create an OAuth <b>Web</b> client in Google Cloud → add this page's address
+        (<code id="origin"></code>) to <b>Authorized JavaScript origins</b>, and
+        <code id="redir"></code> to <b>Authorized redirect URIs</b>. Paste the client ID here:</p>
+      <input id="clientId" type="text" placeholder="xxxx.apps.googleusercontent.com">
+      <p class="note">No setup? Use <b>Download .ics</b>, then in Google Calendar: ⚙ Settings → Import & export → Import.</p>
+    </details>
+  </div>
+</main>
+
+<script>
+const TZ = 'America/Los_Angeles';
+let SCHEDULES = [];      // [{tab, rows, di, ti, namecols, header}]
+let SHIFTS = [];         // [{y,m,d, time, name, summary}]
+let names = [];
+const $ = id => document.getElementById(id);
+
+$('origin').textContent = location.origin;
+$('redir').textContent = location.origin + '/oauth2';
+$('clientId').value = localStorage.getItem('raDutyClientId') || '';
+$('clientId').addEventListener('input', e => localStorage.setItem('raDutyClientId', e.target.value.trim()));
+
+const U = s => (s==null?'':String(s)).trim();
+function parseDate(v){
+  const s = U(v);
+  let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);        if(m) return {y:+m[1],mo:+m[2],d:+m[3]};
+  m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);           if(m) return {y:+m[3],mo:+m[1],d:+m[2]};
+  return null;
+}
+function parseRange(s){
+  s=U(s).toLowerCase().replace(/[–—]/g,'-'); const p=s.split('-'); if(p.length<2) return null;
+  const hm=x=>{const m=x.trim().match(/(\d{1,2})(?::(\d{2}))?\s*(am|pm)?/);return m?{h:+m[1],m:+(m[2]||0),mer:m[3]}:null;};
+  const A=hm(p[0]), B=hm(p[1]); if(!A||!B) return null;
+  if(!B.mer) B.mer='pm'; if(!A.mer) A.mer=A.h>B.h?'am':B.mer;
+  const t=(h,mer)=>(h===12?0:h)+(mer==='pm'?12:0);
+  return {sh:t(A.h,A.mer),sm:A.m,eh:t(B.h,B.mer),em:B.m};
+}
+const pad=n=>String(n).padStart(2,'0');
+const dayName=(y,mo,d)=>new Date(y,mo-1,d).toLocaleDateString('en-US',{weekday:'short'});
+
+// Find schedule tables in a workbook: header row with DATE & TIME; name columns after
+// TIME whose header mentions ON-DUTY or DESK (skips roster/count/date columns).
+function findSchedule(tab, rows){
+  for(let i=0;i<rows.length;i++){
+    const up=(rows[i]||[]).map(c=>U(c).toUpperCase());
+    const di=up.indexOf('DATE'), ti=up.indexOf('TIME');
+    if(di>=0 && ti>=0){
+      const header=rows[i].map(U);
+      const namecols=[]; for(let c=ti+1;c<header.length;c++){const h=header[c].toUpperCase(); if(h.includes('ON-DUTY')||h.includes('DESK')) namecols.push(c);}
+      if(namecols.length) return {tab, rows, di, ti, namecols, header, headerRow:i};
+    }
+  }
+  return null;
+}
+function summaryFor(header){
+  const h=header.toUpperCase();
+  if(h.includes('DESK')) return 'RA Desk Shift';
+  if(h.includes('ON-DUTY')) return 'Building Duty ('+header.split(/\sRA/i)[0].trim()+')';
+  return U(header)||'Duty Shift';
+}
+
+function collectShifts(){
+  SHIFTS=[];
+  const picked=[...document.querySelectorAll('#tabs input:checked')].map(c=>c.value);
+  for(const sc of SCHEDULES){
+    if(!picked.includes(sc.tab)) continue;
+    let cur=null;
+    for(let i=sc.headerRow+1;i<sc.rows.length;i++){
+      const r=sc.rows[i]||[]; const dd=parseDate(r[sc.di]); if(dd) cur=dd;
+      const time=U(r[sc.ti]); if(!cur||!time||!/\d/.test(time)) continue;
+      for(const c of sc.namecols){
+        const nm=U(r[c]); if(!nm||/^\[.*\]$/.test(nm)) continue; // skip [NEW RA]/[RETURNER]
+        SHIFTS.push({...cur, time, name:nm, summary:summaryFor(sc.header[c])});
+      }
+    }
+  }
+  names=[...new Set(SHIFTS.map(s=>s.name))].sort((a,b)=>a.localeCompare(b));
+  fillNames($('search').value||'');
+  $('step2').classList.toggle('hidden', !SHIFTS.length);
+}
+
+function eventsFor(name){
+  return SHIFTS.filter(s=>s.name===name).map(s=>{
+    const r=parseRange(s.time); if(!r) return null;
+    return {...s, start:`${s.y}-${pad(s.mo)}-${pad(s.d)}T${pad(r.sh)}${':'}${pad(r.sm)}:00`,
+            end:`${s.y}-${pad(s.mo)}-${pad(s.d)}T${pad(r.eh)}:${pad(r.em)}:00`, r};
+  }).filter(Boolean).sort((a,b)=>a.start.localeCompare(b.start));
+}
+
+$('file').addEventListener('change', async e=>{
+  const f=e.target.files[0]; if(!f) return;
+  const buf=await f.arrayBuffer();
+  const wb=XLSX.read(buf,{type:'array'});
+  SCHEDULES=[];
+  for(const tab of wb.SheetNames){
+    const rows=XLSX.utils.sheet_to_json(wb.Sheets[tab],{header:1,raw:false,defval:''});
+    const sc=findSchedule(tab,rows); if(sc) SCHEDULES.push(sc);
+  }
+  const box=$('tabs'); box.innerHTML='';
+  const preferWinter=SCHEDULES.some(s=>/winter\s*2027/i.test(s.tab));
+  SCHEDULES.forEach(s=>{
+    const on = preferWinter ? /winter\s*2027/i.test(s.tab) : true;
+    const l=document.createElement('label');
+    l.innerHTML=`<input type="checkbox" value="${s.tab.replace(/"/g,'&quot;')}" ${on?'checked':''}> ${s.tab}`;
+    l.querySelector('input').addEventListener('change',collectShifts);
+    box.append(l);
+  });
+  $('parsed').textContent = SCHEDULES.length ? `Found ${SCHEDULES.length} schedule tab(s).` : 'No schedule tables found (need a row with DATE and TIME columns).';
+  $('tabsBox').classList.toggle('hidden', !SCHEDULES.length);
+  collectShifts();
+});
+
+function fillNames(filter){
+  const sel=$('name'); const f=filter.toLowerCase(); sel.innerHTML='';
+  names.filter(n=>n.toLowerCase().includes(f)).forEach(n=>{const o=document.createElement('option');o.value=n;o.textContent=n;sel.append(o);});
+  renderPreview();
+}
+$('search').addEventListener('input', e=>fillNames(e.target.value));
+$('name').addEventListener('change', renderPreview);
+
+function renderPreview(){
+  const evs=$('name').value?eventsFor($('name').value):[];
+  const ul=$('preview'); ul.innerHTML='';
+  evs.forEach(e=>{
+    const li=document.createElement('li');
+    li.innerHTML=`<span class="when">${dayName(e.y,e.mo,e.d)} ${e.mo}/${e.d}/${e.y}</span>
+      <span>${pad(e.r.sh)}:${pad(e.r.sm)}–${pad(e.r.eh)}:${pad(e.r.em)}</span>
+      <span class="muted">${e.summary}</span>`;
+    ul.append(li);
+  });
+  $('step3').classList.toggle('hidden', !evs.length);
+  $('gstatus').textContent='';
+}
+
+// --- Download .ics ---
+$('download').addEventListener('click', ()=>{
+  const name=$('name').value, evs=eventsFor(name); if(!evs.length) return;
+  const L=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//RA Duty//EN','CALSCALE:GREGORIAN',
+    'BEGIN:VTIMEZONE','TZID:America/Los_Angeles',
+    'BEGIN:DAYLIGHT','TZOFFSETFROM:-0800','TZOFFSETTO:-0700','TZNAME:PDT','DTSTART:19700308T020000','RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=2SU','END:DAYLIGHT',
+    'BEGIN:STANDARD','TZOFFSETFROM:-0700','TZOFFSETTO:-0800','TZNAME:PST','DTSTART:19701101T020000','RRULE:FREQ=YEARLY;BYMONTH=11;BYDAY=1SU','END:STANDARD','END:VTIMEZONE'];
+  const ds=new Date().toISOString().replace(/[-:]/g,'').split('.')[0]+'Z';
+  const f=s=>s.replace(/[-:]/g,'');
+  evs.forEach((e,i)=>L.push('BEGIN:VEVENT',`UID:${name.replace(/\W/g,'')}-${i}@ra-duty`,`DTSTAMP:${ds}`,
+    `DTSTART;TZID=${TZ}:${f(e.start)}`,`DTEND;TZID=${TZ}:${f(e.end)}`,`SUMMARY:${e.summary}`,'END:VEVENT'));
+  L.push('END:VCALENDAR');
+  const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([L.join('\r\n')+'\r\n'],{type:'text/calendar'}));
+  a.download=`${name.replace(/\s+/g,'-')}-duty.ics`; a.click(); URL.revokeObjectURL(a.href);
+});
+
+// --- Add to Google Calendar (in-browser OAuth, no server) ---
+function getToken(clientId){
+  return new Promise((resolve,reject)=>{
+    const p=new URLSearchParams({client_id:clientId,redirect_uri:location.origin+'/oauth2',
+      response_type:'token',scope:'https://www.googleapis.com/auth/calendar.events',
+      include_granted_scopes:'true',prompt:'consent',state:'ra'});
+    const w=window.open('https://accounts.google.com/o/oauth2/v2/auth?'+p,'gauth','width=500,height=640');
+    if(!w) return reject(new Error('Popup blocked — allow popups for this site.'));
+    const onMsg=ev=>{ if(ev.origin!==location.origin||ev.data?.source!=='ra-duty-oauth') return;
+      window.removeEventListener('message',onMsg);
+      ev.data.token ? resolve(ev.data.token) : reject(new Error(ev.data.err||'Sign-in cancelled')); };
+    window.addEventListener('message',onMsg);
+  });
+}
+$('gadd').addEventListener('click', async ()=>{
+  const name=$('name').value, evs=eventsFor(name); if(!evs.length) return;
+  const clientId=($('clientId').value||'').trim();
+  if(!clientId){ $('gstatus').innerHTML='First set up the button below (one time), or use <b>Download .ics</b>.'; $('clientId').focus(); return; }
+  const btn=$('gadd'); btn.disabled=true; $('gstatus').textContent='Opening Google sign-in…';
+  try{
+    const token=await getToken(clientId);
+    let done=0;
+    for(const e of evs){
+      const r=await fetch('https://www.googleapis.com/calendar/v3/calendars/primary/events',{
+        method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
+        body:JSON.stringify({summary:e.summary,description:`${name} — ${e.summary}`,
+          start:{dateTime:e.start,timeZone:TZ},end:{dateTime:e.end,timeZone:TZ}})});
+      if(!r.ok) throw new Error('Google Calendar error '+r.status+': '+(await r.text()).slice(0,140));
+      done++; $('gstatus').textContent=`Adding… ${done}/${evs.length}`;
+    }
+    $('gstatus').innerHTML=`<span class="ok">✓ Added ${done} shift(s) to your Google Calendar.</span>`;
+  }catch(err){ $('gstatus').textContent=err.message; }
+  finally{ btn.disabled=false; }
+});
+</script>
+</body>
+</html>

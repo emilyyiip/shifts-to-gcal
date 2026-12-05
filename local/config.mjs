@@ -20,8 +20,14 @@ export const paths = {
 const DEFAULTS = {
   calendarName: 'Shifts',
   timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Los_Angeles',
+  // Rolling window (used only when windowStart/windowEnd are not set):
   daysBack: 7,
   daysAhead: 90,
+  // Fixed window, e.g. a single quarter. ISO dates "YYYY-MM-DD" or null.
+  windowStart: null,
+  windowEnd: null,
+  // Only keep shifts whose title contains one of these (case-insensitive). [] = keep all.
+  includeTitles: [],
   reminderMinutes: 60, // or "none"
   captureSettleMs: 6000, // how long to let the Shifts page load its data
 };
@@ -30,4 +36,13 @@ export function loadConfig() {
   const file = join(here, 'config.json');
   const overrides = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
   return { ...DEFAULTS, ...overrides };
+}
+
+/** The date range to sync: the fixed window if set, else the rolling one. */
+export function syncWindow(cfg) {
+  if (cfg.windowStart && cfg.windowEnd) {
+    return { start: new Date(`${cfg.windowStart}T00:00:00`), end: new Date(`${cfg.windowEnd}T23:59:59`) };
+  }
+  const now = Date.now();
+  return { start: new Date(now - cfg.daysBack * 86400e3), end: new Date(now + cfg.daysAhead * 86400e3) };
 }

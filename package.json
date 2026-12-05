@@ -16,7 +16,8 @@
     "sync": "node local/cli.mjs sync",
     "sync:dry": "node local/cli.mjs sync --dry-run",
     "status": "node local/cli.mjs status",
-    "schedule": "bash local/install-schedule.sh"
+    "schedule": "bash local/install-schedule.sh",
+    "preview": "node local/cli.mjs preview"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.45.0",

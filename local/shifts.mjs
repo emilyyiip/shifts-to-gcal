@@ -1,116 +1,118 @@
-// Capture YOUR OWN Teams Shifts from YOUR OWN logged-in browser session.
+// Read YOUR OWN Teams Shifts from YOUR OWN logged-in browser session.
 //
-// This does not use any Microsoft app permission. It opens Teams in a real browser
-// profile (that you sign into once, yourself), lets the Shifts page load its data,
-// and reads the shift JSON the page itself fetches. Because it only ever sees what
-// you can already see on screen, no admin approval is involved.
+// Rather than passively scraping whatever the Shifts web app happens to render, we let
+// the app load once (so we learn its data API URL + auth), then call that same API
+// directly for the exact date range we want. That gives complete, accurate data.
 //
-// Caveats, honestly: it uses Teams' internal (undocumented) data, so Microsoft can
-// change the format and break it; it only runs while your computer is on; and it's
-// for your own account. See local/README.md.
+// It uses an undocumented internal Teams endpoint, so Microsoft could change it; it only
+// runs while your computer is on; and it's for your own account. See local/README.md.
 import { chromium } from 'playwright';
+import { createInterface } from 'node:readline/promises';
 import { paths, loadConfig } from './config.mjs';
 
-const SHIFTS_APP = 'https://teams.microsoft.com/v2/?app=42f6c1da-a241-483a-a3cc-4f5be9185951'; // Shifts app
+const SHIFTS_APP = 'https://teams.microsoft.com/v2/?app=42f6c1da-a241-483a-a3cc-4f5be9185951';
+const API_MATCH = /\/users\/me\/dataindaterange/i;
 
-const isShift = (o) =>
-  o && typeof o === 'object' &&
-  (o.sharedShift || (o.startDateTime && o.endDateTime) || (o.startTime && o.endTime)) &&
-  (o.id || o.shiftId || o._id);
+const onTeams = (page) => {
+  try { return /teams\.(microsoft\.com|cloud\.microsoft)$/.test(new URL(page.url()).hostname); }
+  catch { return false; }
+};
 
-// Walk any JSON payload and collect objects that look like shifts.
-function harvest(node, found, depth = 0) {
-  if (!node || depth > 8) return;
-  if (Array.isArray(node)) {
-    for (const v of node) harvest(v, found, depth + 1);
-    return;
-  }
+/** Recursively collect objects that are real assigned shifts (SHFT_…) with a real date. */
+function collectShifts(node, out, depth = 0) {
+  if (!node || depth > 10) return;
+  if (Array.isArray(node)) { for (const v of node) collectShifts(v, out, depth + 1); return; }
   if (typeof node !== 'object') return;
-  if (isShift(node)) found.set(node.id || node.shiftId || node._id, node);
-  for (const v of Object.values(node)) if (v && typeof v === 'object') harvest(v, found, depth + 1);
+  if (typeof node.id === 'string' && node.id.startsWith('SHFT_') && node.startTime && !String(node.startTime).startsWith('1970')) {
+    out.set(node.id, node);
+  }
+  for (const v of Object.values(node)) if (v && typeof v === 'object') collectShifts(v, out, depth + 1);
 }
 
-// Normalise whatever Teams gives us into the shape eventBody() expects.
-function normalise(raw) {
-  const s = raw.sharedShift || raw;
-  const start = s.startDateTime || s.startTime || s.start;
-  const end = s.endDateTime || s.endTime || s.end;
-  if (!start || !end) return null;
-  return {
-    id: String(raw.id || raw.shiftId || raw._id),
-    userId: raw.userId || raw.memberId || null,
-    _teamName: raw.teamName || raw.schedulingGroupName || null,
-    sharedShift: {
-      displayName: s.displayName || s.title || s.name || s.label || 'Shift',
-      startDateTime: new Date(start).toISOString(),
-      endDateTime: new Date(end).toISOString(),
-      notes: s.notes || s.note || null,
-      theme: s.theme || null,
-      activities: (s.activities || []).map((a) => ({
-        displayName: a.displayName || a.code || a.title || 'Activity',
-        startDateTime: new Date(a.startDateTime || a.startTime).toISOString(),
-        endDateTime: new Date(a.endDateTime || a.endTime).toISOString(),
-      })),
-    },
-  };
+/** The signed-in user's AAD object id, read from the API bearer token (oid claim). */
+function oidFromAuth(authHeader) {
+  try {
+    const jwt = authHeader.replace(/^Bearer\s+/i, '');
+    return JSON.parse(Buffer.from(jwt.split('.')[1], 'base64url').toString()).oid || null;
+  } catch { return null; }
 }
 
-/**
- * Launch the browser profile, open Shifts, collect shift data.
- * @param {{headful?: boolean, timeoutMs?: number}} opts
- * @returns {Promise<{shifts: any[], loggedIn: boolean, raw: any[]}>}
- */
-export async function captureShifts({ headful = false, timeoutMs = 60000 } = {}) {
-  const cfg = loadConfig();
+const weekChunks = (start, end) => {
+  const chunks = [];
+  for (let t = +start; t < +end; t += 7 * 86400e3) {
+    chunks.push({ s: new Date(t), e: new Date(Math.min(t + 7 * 86400e3, +end)) });
+  }
+  return chunks;
+};
+
+async function withContext(interactive, fn) {
   const ctx = await chromium.launchPersistentContext(paths.browserProfile, {
-    headless: !headful,
+    headless: !interactive,
     viewport: { width: 1280, height: 900 },
     args: ['--disable-blink-features=AutomationControlled'],
   });
-  const found = new Map();
-  const rawPayloads = [];
+  try { return await fn(ctx); } finally { await ctx.close(); }
+}
 
-  try {
+/** Interactive sign-in: opens a window, waits for you to press Enter in the terminal. */
+export async function signIn() {
+  return withContext(true, async (ctx) => {
+    const page = ctx.pages()[0] || (await ctx.newPage());
+    let sawApi = false;
+    page.on('request', (r) => { if (API_MATCH.test(r.url())) sawApi = true; });
+    await page.goto(SHIFTS_APP, { waitUntil: 'domcontentloaded' }).catch(() => {});
+    const rl = createInterface({ input: process.stdin, output: process.stdout });
+    console.log('\n👉 In the browser window: sign in with your UCSD account, then open the');
+    console.log('   SHIFTS tab so your schedule appears.');
+    await rl.question('\n   When you can see your shifts, come back here and press Enter… ');
+    rl.close();
+    return { loggedIn: onTeams(page) || sawApi };
+  });
+}
+
+/**
+ * Fetch every real shift between start and end by calling Teams' data API directly.
+ * @returns {Promise<{shifts:any[], myOid:string|null, loggedIn:boolean}>}
+ */
+export async function fetchShiftsInRange({ start, end }) {
+  const cfg = loadConfig();
+  return withContext(false, async (ctx) => {
     const page = ctx.pages()[0] || (await ctx.newPage());
 
-    page.on('response', async (res) => {
-      const ct = res.headers()['content-type'] || '';
-      if (!ct.includes('json')) return;
-      const url = res.url();
-      if (!/shift|schedul|teams\.microsoft|flw\.teams/i.test(url)) return;
-      try {
-        const data = await res.json();
-        const before = found.size;
-        harvest(data, found);
-        if (found.size > before) rawPayloads.push({ url, data });
-      } catch {
-        /* non-JSON or already consumed */
-      }
+    // Learn the API URL + auth from the first data call the app makes on load.
+    const template = await new Promise((resolve) => {
+      let done = false;
+      const finish = (v) => { if (!done) { done = true; resolve(v); } };
+      page.on('request', (r) => {
+        if (API_MATCH.test(r.url())) finish({ url: r.url(), auth: r.headers().authorization || null });
+      });
+      page.goto(SHIFTS_APP, { waitUntil: 'domcontentloaded' }).catch(() => {});
+      page.waitForTimeout(45000).then(() => finish(null));
     });
 
-    await page.goto(SHIFTS_APP, { waitUntil: 'domcontentloaded', timeout: timeoutMs }).catch(() => {});
+    if (!template) return { shifts: [], myOid: null, loggedIn: false }; // never authenticated → session expired
 
-    // Detect the login wall: if we're parked on a login host, we're not signed in.
-    const loggedIn = async () => !/login\.microsoftonline|login\.live|\/_?signin/i.test(page.url());
+    const myOid = oidFromAuth(template.auth);
+    const base = new URL(template.url);
 
-    if (headful) {
-      // Interactive: wait (up to a few minutes) for the human to finish signing in.
-      const deadline = Date.now() + 5 * 60e3;
-      while (Date.now() < deadline && !(await loggedIn())) {
-        await page.waitForTimeout(1500);
-      }
+    // Re-issue the same call for each week in our window, from inside the page (auth applies).
+    const found = new Map();
+    for (const { s, e } of weekChunks(start, end)) {
+      const u = new URL(base);
+      u.searchParams.set('startTime', s.toISOString());
+      u.searchParams.set('endTime', e.toISOString());
+      const data = await page.evaluate(
+        async ([url, auth]) => {
+          const r = await fetch(url, { headers: auth ? { authorization: auth } : {}, credentials: 'include' });
+          if (!r.ok) return { __error: r.status };
+          return r.json();
+        },
+        [u.toString(), template.auth],
+      ).catch((err) => ({ __error: String(err) }));
+      if (data && !data.__error) collectShifts(data, found);
+      await page.waitForTimeout(250);
     }
-    if (!(await loggedIn())) {
-      return { shifts: [], loggedIn: false, raw: [] };
-    }
-
-    // Give the Shifts app time to fetch its schedule; nudge it by waiting for network idle.
-    await page.waitForLoadState('networkidle', { timeout: timeoutMs }).catch(() => {});
     await page.waitForTimeout(cfg.captureSettleMs);
-
-    const shifts = [...found.values()].map(normalise).filter(Boolean);
-    return { shifts, loggedIn: true, raw: rawPayloads };
-  } finally {
-    await ctx.close();
-  }
+    return { shifts: [...found.values()], myOid, loggedIn: true };
+  });
 }
